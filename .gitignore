@@ -1,0 +1,15 @@
+
+/gator
+
+
+*.test
+*.out
+
+
+.env
+*.local.json
+
+
+.vscode/
+.idea/
+.DS_Store
