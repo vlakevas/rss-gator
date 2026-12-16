@@ -114,7 +114,21 @@ func handlerAddFeed(s *state, cmd command) error {
 		return err
 	}
 
-	fmt.Printf("%+v\n", feed)
+	follow_params := database.CreateFeedFollowParams{
+		ID:        uuid.New(),
+		CreatedAt: time.Now(),
+		UpdatedAt: time.Now(),
+		UserID:    currentUser.ID,
+		FeedID:    feed.ID,
+	}
+
+	follow, err := s.db.CreateFeedFollow(context.Background(), follow_params)
+	if err != nil {
+		return err
+	}
+
+	fmt.Printf("Created feed -> %+v\n", feed)
+	fmt.Printf("%s is now following %s\n", follow.UserName, follow.FeedName)
 	return nil
 }
 
