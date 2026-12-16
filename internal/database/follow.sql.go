@@ -117,3 +117,18 @@ func (q *Queries) GetFeedFollowsForUser(ctx context.Context, userID uuid.UUID) (
 	}
 	return items, nil
 }
+
+const removeFollow = `-- name: RemoveFollow :exec
+DELETE FROM feed_follows
+WHERE user_id = $1 AND feed_id = $2
+`
+
+type RemoveFollowParams struct {
+	UserID uuid.UUID
+	FeedID uuid.UUID
+}
+
+func (q *Queries) RemoveFollow(ctx context.Context, arg RemoveFollowParams) error {
+	_, err := q.db.ExecContext(ctx, removeFollow, arg.UserID, arg.FeedID)
+	return err
+}

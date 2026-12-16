@@ -92,46 +92,6 @@ func unescapeItem(item *RSSItem) {
 	item.Description = html.UnescapeString(item.Description)
 }
 
-func handlerAddFeed(s *state, cmd command) error {
-	if len(cmd.Args) != 2 {
-		return fmt.Errorf("<%s> expects 2 arguments", cmd.Name)
-	}
-	currentUser, err := s.db.GetUser(context.Background(), s.cfg.CurrentUserName)
-	if err != nil {
-		return err
-	}
-	params := database.CreateFeedParams{
-		ID:        uuid.New(),
-		CreatedAt: time.Now(),
-		UpdatedAt: time.Now(),
-		Name:      cmd.Args[0],
-		Url:       cmd.Args[1],
-		UserID:    currentUser.ID,
-	}
-
-	feed, err := s.db.CreateFeed(context.Background(), params)
-	if err != nil {
-		return err
-	}
-
-	follow_params := database.CreateFeedFollowParams{
-		ID:        uuid.New(),
-		CreatedAt: time.Now(),
-		UpdatedAt: time.Now(),
-		UserID:    currentUser.ID,
-		FeedID:    feed.ID,
-	}
-
-	follow, err := s.db.CreateFeedFollow(context.Background(), follow_params)
-	if err != nil {
-		return err
-	}
-
-	fmt.Printf("Created feed -> %+v\n", feed)
-	fmt.Printf("%s is now following %s\n", follow.UserName, follow.FeedName)
-	return nil
-}
-
 func handlerFeeds(s *state, cmd command) error {
 	if len(cmd.Args) != 0 {
 		return fmt.Errorf("<%s> doesn't take arguments", cmd.Name)
@@ -153,5 +113,43 @@ func handlerFeeds(s *state, cmd command) error {
 
 		fmt.Printf("Created by: %s\n\n", user.Name)
 	}
+	return nil
+}
+
+// 3 params handlers
+func handlerAddFeed(s *state, cmd command, user database.User) error {
+	if len(cmd.Args) != 2 {
+		return fmt.Errorf("<%s> expects 2 arguments", cmd.Name)
+	}
+
+	params := database.CreateFeedParams{
+		ID:        uuid.New(),
+		CreatedAt: time.Now(),
+		UpdatedAt: time.Now(),
+		Name:      cmd.Args[0],
+		Url:       cmd.Args[1],
+		UserID:    user.ID,
+	}
+
+	feed, err := s.db.CreateFeed(context.Background(), params)
+	if err != nil {
+		return err
+	}
+
+	follow_params := database.CreateFeedFollowParams{
+		ID:        uuid.New(),
+		CreatedAt: time.Now(),
+		UpdatedAt: time.Now(),
+		UserID:    user.ID,
+		FeedID:    feed.ID,
+	}
+
+	follow, err := s.db.CreateFeedFollow(context.Background(), follow_params)
+	if err != nil {
+		return err
+	}
+
+	fmt.Printf("Created feed -> %+v\n", feed)
+	fmt.Printf("%s is now following %s\n", follow.UserName, follow.FeedName)
 	return nil
 }
