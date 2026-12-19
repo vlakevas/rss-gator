@@ -2,10 +2,12 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/xml"
 	"fmt"
 	"html"
 	"io"
+	"log"
 	"net/http"
 	"time"
 
@@ -29,19 +31,54 @@ type RSSItem struct {
 	PubDate     string `xml:"pubDate"`
 }
 
-func handlerAgg(s *state, cmd command) error {
-	if len(cmd.Args) != 0 {
-		return fmt.Errorf("<%s> doesn't take arguments", cmd.Name)
-	}
-	MAGIC_URL_TO_CHANGE_LATER := "https://www.wagslane.dev/index.xml"
-
-	feed, err := fetchFeed(context.Background(), MAGIC_URL_TO_CHANGE_LATER)
+func scrapeFeeds(s *state) error {
+	feed, err := s.db.GetNextFeedToFetch(context.Background())
 	if err != nil {
 		return err
 	}
+	params := database.MarkFeedFetchedParams{
+		LastFetchedAt: sql.NullTime{
+			Time:  time.Now(),
+			Valid: true,
+		},
+		ID: feed.ID,
+	}
+	if err = s.db.MarkFeedFetched(context.Background(), params); err != nil {
+		return err
+	}
 
-	fmt.Printf("%+v\n", feed)
+	rssfeed, err := fetchFeed(context.Background(), feed.Url)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("%s:\n", rssfeed.Channel.Title)
+	for _, item := range rssfeed.Channel.Item {
+		fmt.Printf(" - %s\n", item.Title)
+	}
+
 	return nil
+}
+
+func handlerAgg(s *state, cmd command) error {
+	if len(cmd.Args) != 1 {
+		return fmt.Errorf("<%s> expects 1 argument", cmd.Name)
+	}
+
+	interval, err := time.ParseDuration(cmd.Args[0])
+	if err != nil {
+		return fmt.Errorf("invalid duration: %w", err)
+	}
+	if interval <= 0 {
+		return fmt.Errorf("duration must be greater than 0")
+	}
+
+	ticker := time.NewTicker(interval)
+	for ; ; <-ticker.C {
+		if err = scrapeFeeds(s); err != nil {
+			log.Printf("error scraping feeds: %v", err)
+		}
+	}
+
 }
 
 func fetchFeed(ctx context.Context, feedURL string) (*RSSFeed, error) {

@@ -16,3 +16,14 @@ SELECT * FROM feeds;
 -- name: GetFeedByUrl :one
 SELECT * FROM feeds WHERE url = $1;
 
+-- name: MarkFeedFetched :exec
+UPDATE feeds
+SET
+    (last_fetched_at, updated_at) = ($1, $1)
+WHERE
+    id = $2;
+
+-- name: GetNextFeedToFetch :one
+SELECT * FROM feeds
+ORDER BY last_fetched_at ASC NULLS FIRST
+LIMIT 1;
