@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"html"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 	"github.com/vlakevas/rss-gator/internal/database"
 )
 
@@ -31,19 +33,28 @@ type RSSItem struct {
 	PubDate     string `xml:"pubDate"`
 }
 
+func parseRSSTime(rawTime string) sql.NullTime {
+	for _, layout := range []string{time.RFC1123Z, time.RFC1123} {
+		if t, err := time.Parse(layout, rawTime); err == nil {
+			return sql.NullTime{Time: t, Valid: true}
+		}
+	}
+	return sql.NullTime{}
+}
+
 func scrapeFeeds(s *state) error {
 	feed, err := s.db.GetNextFeedToFetch(context.Background())
 	if err != nil {
 		return err
 	}
-	params := database.MarkFeedFetchedParams{
+	paramsMark := database.MarkFeedFetchedParams{
 		LastFetchedAt: sql.NullTime{
 			Time:  time.Now(),
 			Valid: true,
 		},
 		ID: feed.ID,
 	}
-	if err = s.db.MarkFeedFetched(context.Background(), params); err != nil {
+	if err = s.db.MarkFeedFetched(context.Background(), paramsMark); err != nil {
 		return err
 	}
 
@@ -51,10 +62,35 @@ func scrapeFeeds(s *state) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("%s:\n", rssfeed.Channel.Title)
+
 	for _, item := range rssfeed.Channel.Item {
-		fmt.Printf(" - %s\n", item.Title)
+
+		paramsCreatePosts := database.CreatePostParams{
+			ID:        uuid.New(),
+			CreatedAt: time.Now(),
+			UpdatedAt: time.Now(),
+			Title:     item.Title,
+			Url:       item.Link,
+			Description: sql.NullString{
+				String: item.Description,
+				Valid:  true,
+			},
+			PublishedAt: parseRSSTime(item.PubDate),
+			FeedID:      feed.ID,
+		}
+
+		_, err := s.db.CreatePost(context.Background(), paramsCreatePosts)
+		if err != nil {
+			var pqErr *pq.Error
+			if errors.As(err, &pqErr) && pqErr.Code == "23505" {
+				// silent skip
+			} else {
+				log.Printf("unexpected error: %v", err)
+			}
+		}
 	}
+
+	//old printing code was here
 
 	return nil
 }
