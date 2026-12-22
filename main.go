@@ -2,9 +2,11 @@ package main
 
 import (
 	"database/sql"
-	"log"
+	"fmt"
 	"os"
+	"strings"
 
+	_ "github.com/lib/pq"
 	"github.com/vlakevas/rss-gator/internal/config"
 	"github.com/vlakevas/rss-gator/internal/database"
 )
@@ -15,22 +17,6 @@ type state struct {
 }
 
 func main() {
-	cfg, err := config.Read()
-	if err != nil {
-		log.Fatalf("error reading config: %v", err)
-	}
-
-	dbURL := cfg.DBURL
-	db, err := sql.Open("postgres", dbURL)
-	if err != nil {
-		log.Fatal(err)
-	}
-
-	mainState := &state{
-		cfg: &cfg,
-		db:  database.New(db),
-	}
-
 	cmds := commands{
 		registeredCommands: make(map[string]func(*state, command) error),
 	}
@@ -49,21 +35,42 @@ func main() {
 	cmds.register("browse", middlewareLoggedIn(handlerBrowse))
 
 	if len(os.Args) < 2 {
-		log.Fatal("Usage: cli <command> [args...]")
+		fmt.Fprintln(os.Stderr, "usage: gator <command> [args...]")
+		fmt.Fprintf(os.Stderr, "commands: %s\n", strings.Join(cmds.names(), ", "))
+		os.Exit(1)
 	}
 
-	cmdName := os.Args[1]
-	cmdArgs := os.Args[2:]
+	cfg, err := config.Read()
+	if err != nil {
+		exitWithError(err)
+	}
+
+	db, err := sql.Open("postgres", cfg.DBURL)
+	if err != nil {
+		exitWithError(fmt.Errorf("couldn't open database: %w", err))
+	}
+	// sql.Open doesn't connect; ping so a bad db_url fails here with a clear message.
+	if err := db.Ping(); err != nil {
+		exitWithError(fmt.Errorf("couldn't connect to database (check db_url in ~/.gatorconfig.json): %w", err))
+	}
+
+	mainState := &state{
+		cfg: &cfg,
+		db:  database.New(db),
+	}
 
 	cmd := command{
-		Name: cmdName,
-		Args: cmdArgs,
+		Name: os.Args[1],
+		Args: os.Args[2:],
 	}
 
-	err = cmds.run(mainState, cmd)
-
-	if err != nil {
-		log.Fatal(err)
+	if err := cmds.run(mainState, cmd); err != nil {
+		exitWithError(err)
 	}
+}
 
+// exitWithError prints err to stderr as "error: ..." and exits with status 1.
+func exitWithError(err error) {
+	fmt.Fprintf(os.Stderr, "error: %v\n", err)
+	os.Exit(1)
 }

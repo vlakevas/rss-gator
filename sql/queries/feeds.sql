@@ -11,7 +11,12 @@ INSERT INTO
 VALUES ($1, $2, $3, $4, $5, $6) RETURNING *;
 
 -- name: GetFeeds :many
-SELECT * FROM feeds;
+SELECT
+    feeds.*,
+    users.name AS user_name
+FROM feeds
+INNER JOIN users ON users.id = feeds.user_id
+ORDER BY feeds.created_at;
 
 -- name: GetFeedByUrl :one
 SELECT * FROM feeds WHERE url = $1;

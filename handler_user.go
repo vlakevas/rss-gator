@@ -2,88 +2,106 @@ package main
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/google/uuid"
-	_ "github.com/lib/pq"
 	"github.com/vlakevas/rss-gator/internal/database"
 )
 
 func handlerLogin(s *state, cmd command) error {
 	if len(cmd.Args) != 1 {
-		return fmt.Errorf("<%s> expects only 1 argument", cmd.Name)
+		return usageError(cmd, "<name>")
 	}
-
 	userName := cmd.Args[0]
 
-	if _, err := s.db.GetUser(context.Background(), userName); err != nil {
-		return err
+	_, err := s.db.GetUser(context.Background(), userName)
+	if errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("user %q not found (register first: gator register %s)", userName, userName)
+	}
+	if err != nil {
+		return fmt.Errorf("couldn't get user %q: %w", userName, err)
 	}
 
 	if err := s.cfg.SetUser(userName); err != nil {
-		return err
+		return fmt.Errorf("couldn't set current user: %w", err)
 	}
 
-	fmt.Printf("You are logged in as <%s>\n", userName)
+	fmt.Printf("Logged in as %q\n", userName)
 	return nil
 }
 
 func handlerRegister(s *state, cmd command) error {
 	if len(cmd.Args) != 1 {
-		return fmt.Errorf("<%s> expects only 1 argument", cmd.Name)
+		return usageError(cmd, "<name>")
 	}
-
 	userName := cmd.Args[0]
 
-	user := database.CreateUserParams{
+	params := database.CreateUserParams{
 		ID:        uuid.New(),
 		CreatedAt: time.Now(),
 		UpdatedAt: time.Now(),
 		Name:      userName,
 	}
 
-	if _, err := s.db.CreateUser(context.Background(), user); err != nil {
-		return fmt.Errorf("couldn't create user: %w", err)
+	_, err := s.db.CreateUser(context.Background(), params)
+	if isUniqueViolation(err) {
+		return fmt.Errorf("user %q already exists", userName)
+	}
+	if err != nil {
+		return fmt.Errorf("couldn't create user %q: %w", userName, err)
 	}
 
-	if err := s.cfg.SetUser(user.Name); err != nil {
+	if err := s.cfg.SetUser(userName); err != nil {
 		return fmt.Errorf("couldn't set current user: %w", err)
 	}
 
-	fmt.Println(user.Name)
+	fmt.Printf("Registered %q and logged in\n", userName)
 	return nil
 }
 
 func handlerReset(s *state, cmd command) error {
 	if len(cmd.Args) != 0 {
-		return fmt.Errorf("<%s> doesn't take arguments", cmd.Name)
+		return usageError(cmd, "")
 	}
 
 	if err := s.db.ResetUsers(context.Background()); err != nil {
-		return fmt.Errorf("couldn't reset users: %w", err)
+		return fmt.Errorf("couldn't reset database: %w", err)
 	}
-	fmt.Println("The users table has been succesfully wiped")
 
+	// The logged-in user was just deleted, so log out to avoid a stale config.
+	if err := s.cfg.SetUser(""); err != nil {
+		return fmt.Errorf("database was reset, but couldn't clear current user: %w", err)
+	}
+
+	fmt.Println("Database reset: all users, feeds, follows and posts deleted. Logged out.")
 	return nil
 }
 
 func handlerUsers(s *state, cmd command) error {
 	if len(cmd.Args) != 0 {
-		return fmt.Errorf("<%s> doesn't take arguments", cmd.Name)
+		return usageError(cmd, "")
 	}
 
 	users, err := s.db.GetUsers(context.Background())
 	if err != nil {
 		return fmt.Errorf("couldn't get users: %w", err)
 	}
-	for _, user := range users {
-		outputString := fmt.Sprintf("* %s", user.Name)
-		if user.Name == s.cfg.CurrentUserName {
-			outputString += " (current)"
-		}
-		fmt.Println(outputString)
+
+	if len(users) == 0 {
+		fmt.Println("No users yet. Add one: gator register <name>")
+		return nil
 	}
 
+	fmt.Println("Users:")
+	for _, user := range users {
+		if user.Name == s.cfg.CurrentUserName {
+			fmt.Printf("  * %s (current)\n", user.Name)
+		} else {
+			fmt.Printf("  * %s\n", user.Name)
+		}
+	}
 	return nil
 }

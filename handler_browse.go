@@ -8,18 +8,18 @@ import (
 	"github.com/vlakevas/rss-gator/internal/database"
 )
 
+const defaultBrowseLimit = 2
+
 func handlerBrowse(s *state, cmd command, user database.User) error {
 	if len(cmd.Args) > 1 {
-		return fmt.Errorf("<%s> takes only one optional argument", cmd.Name)
+		return usageError(cmd, "[limit]")
 	}
-	var limit int32
 
-	if len(cmd.Args) == 0 {
-		limit = 2
-	} else {
-		parsed, err := strconv.Atoi(cmd.Args[0])
-		if err != nil {
-			return err
+	limit := int32(defaultBrowseLimit)
+	if len(cmd.Args) == 1 {
+		parsed, err := strconv.ParseInt(cmd.Args[0], 10, 32)
+		if err != nil || parsed <= 0 {
+			return fmt.Errorf("invalid limit %q: must be a positive number", cmd.Args[0])
 		}
 		limit = int32(parsed)
 	}
@@ -30,24 +30,25 @@ func handlerBrowse(s *state, cmd command, user database.User) error {
 	}
 	posts, err := s.db.GetPostsForUser(context.Background(), params)
 	if err != nil {
-		return err
+		return fmt.Errorf("couldn't get posts for %q: %w", user.Name, err)
 	}
 
+	if len(posts) == 0 {
+		fmt.Println("No posts yet. Follow a feed, then run: gator agg <interval>")
+		return nil
+	}
+
+	fmt.Printf("Latest posts for %s:\n", user.Name)
 	for _, post := range posts {
-		fmt.Printf("--- %s ---\n", post.Title)
-		fmt.Printf("URL: %s\n", post.Url)
-
-		if post.PublishedAt.Valid {
-			fmt.Printf("Published: %s\n", post.PublishedAt.Time.Format("Jan 02, 2006 15:04"))
-		}
-
-		if post.Description.Valid && post.Description.String != "" {
-			fmt.Printf("Description: %s\n", post.Description.String)
-		}
-
 		fmt.Println()
+		fmt.Printf("  * %s\n", post.Title)
+		fmt.Printf("    url:         %s\n", post.Url)
+		if post.PublishedAt.Valid {
+			fmt.Printf("    published:   %s\n", post.PublishedAt.Time.Format("Jan 02, 2006 15:04"))
+		}
+		if post.Description.Valid {
+			fmt.Printf("    description: %s\n", post.Description.String)
+		}
 	}
-
 	return nil
-
 }

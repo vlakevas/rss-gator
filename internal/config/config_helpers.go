@@ -2,18 +2,19 @@ package config
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 )
 
+const configFileName = ".gatorconfig.json"
+
 func getConfigFilePath() (string, error) {
 	homeDirectory, err := os.UserHomeDir()
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("couldn't find home directory: %w", err)
 	}
-
-	filePath := filepath.Join(homeDirectory, configFileName)
-	return filePath, nil
+	return filepath.Join(homeDirectory, configFileName), nil
 }
 
 func write(cfg Config) error {
@@ -24,17 +25,12 @@ func write(cfg Config) error {
 
 	file, err := os.Create(fullPath)
 	if err != nil {
-		return err
+		return fmt.Errorf("couldn't write config file: %w", err)
 	}
 	defer file.Close()
 
-	encoder := json.NewEncoder(file)
-	err = encoder.Encode(&cfg)
-	if err != nil {
-		return err
+	if err := json.NewEncoder(file).Encode(&cfg); err != nil {
+		return fmt.Errorf("couldn't write config file %s: %w", fullPath, err)
 	}
 	return nil
-
 }
-
-const configFileName = ".gatorconfig.json"

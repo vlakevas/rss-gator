@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 )
 
@@ -18,16 +19,13 @@ func Read() (Config, error) {
 
 	file, err := os.Open(configPath)
 	if err != nil {
-		return Config{}, err
+		return Config{}, fmt.Errorf("couldn't open config file: %w", err)
 	}
 	defer file.Close()
 
-	decoder := json.NewDecoder(file)
-	cfg := Config{}
-
-	err = decoder.Decode(&cfg)
-	if err != nil {
-		return Config{}, err
+	var cfg Config
+	if err := json.NewDecoder(file).Decode(&cfg); err != nil {
+		return Config{}, fmt.Errorf("couldn't parse config file %s: %w", configPath, err)
 	}
 
 	return cfg, nil
